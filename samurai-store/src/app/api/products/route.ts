@@ -1,0 +1,171 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { executeQuery } from '@/app/lib/db';
+import { type ProductData } from '@/types/product';
+
+import path from 'path';
+import { writeFile } from 'fs/promises';
+
+// ↓ 共通定義を共通化しているため、コメントアウト
+// // 商品データの型定義
+// type product = {
+//     id: number;
+//     name: string;
+//     price:number;
+//     image_url?:string|null;
+//     review_avg?:number;     // 平均評価(一般向け)
+//     review_count?:number;   // 総レビュー数(一般向け)
+//     stock?:number;          // 在庫数(管理者向け)
+//     updated_at?:string;     // 最終更新日付(管理者向け)
+// };
+
+// descriptionを除く
+type Product = Omit<ProductData, 'description'>;
+
+// 全商品データ取得
+export async function GET(request: NextRequest) {
+  try {
+    // const products = await executeQuery<Product[]>('select * from products;');
+    // return NextResponse.json(products);
+
+    // クエリパラメーターを取得したい
+    //   → /xxxxx?name=kanako&age=18   みたいな感じやで
+    // const { searchParams } = new URL(request.url);
+    const searchParams  = request.nextUrl.searchParams;
+
+    // クエリパラメータからpageとperPageを取得
+    let page = Number(searchParams.get('page')) || 1;     // def:1
+    let perPage = Number(searchParams.get('perPage')) || 16; // def:16
+
+    // 最小値・最大値を超えている場合は補正
+    // ①最大値を超えていなことをチェック　超えたら限度にする
+    // ②最小値以下でないことをチェック　　少なかったら最小値にする
+    page = Math.max(1, Math.min(page, 1000)); 　　　// ページ番号は1～1000
+    perPage = Math.max(1, Math.min(perPage, 100)); // 1ページ件数は1～100
+
+    // オフセット（スキップする件数）を計算
+    const offset = (page - 1) * perPage;
+
+    // クエリパラメーターから並べかえ条件を取得
+    const sort = searchParams.get('sort') ?? 'new';
+    // order by句に指定する条件を決定
+    let order = '';
+    switch (sort) {
+      case 'priceAsc':
+        order = 'order by price asc';
+        break;
+      case 'new':      
+      default:
+        order = 'order by created_at desc';
+        break;
+    }
+
+    // クエリパラメーターから検索キーワードを取得
+    const keyword = searchParams.get('keyword')?.trim();
+    // where句のベースを構築
+    const where = keyword
+    ? 'where (name like ? or description like ?)'
+    : '';
+    // where句に指定するパラメーター
+    const whereParams = keyword
+    ? [`%${keyword}%`,`%${keyword}%`]
+    : [];
+    // SQL文に埋め込むパラメーター
+    const productsParams = [...whereParams,perPage,offset]
+    const countParams = [...whereParams]
+
+
+    console.log('products/route.ts---------------------------------------------');
+    console.log('SQLパラメーター');
+    console.log(productsParams);
+    console.log(countParams);
+    console.log(where);
+    console.log('-------------------------------------------------');
+
+
+    // 2つのデータベース操作を並行処理で実施
+    // order by句にプレースホルダ(?)は使えない
+    const [products, totalItemsResult] = await Promise.all([
+      // LIMITとOFFSETを使い、現在のページに表示する商品データだけを取得（1つ目のQuery)
+      executeQuery<Product[]>(`
+        SELECT *
+        FROM products
+        ${where}
+        ${order}
+        LIMIT ?
+        OFFSET ?
+        ;`, productsParams
+      ),
+      // フィルタリング条件に合致する商品データの全件数を取得（2つ目のQuery）
+      executeQuery<{ count: number }>(`
+        SELECT COUNT(*) AS count
+        FROM products
+        ${where}
+      ;`,countParams)
+    ]);
+
+
+    // 全件数を扱いやすい変数に取得
+    const totalItems = totalItemsResult[0].count;
+
+    // 総ページ数を計算
+    const totalPages = Math.max(1, Math.ceil(totalItems / perPage));
+
+    // 取得した商品データとページネーション情報を返す
+    return NextResponse.json({
+      products, // 現在のページの商品データ
+      pagination: { currentPage: page, perPage, totalItems, totalPages },
+    });
+
+
+  } catch (error) {
+    return NextResponse.json({ message: 'サーバーエラーが発生しました。' }, { status: 500 });
+  }
+}
+
+// 商品データを新規登録
+export async function POST(request: NextRequest) {
+  try {
+    // 画像ファイルを含むフォームデータを取得
+    const formData = await request.formData();
+    const name = formData.get('name')?.toString().trim() || '';
+    const file = formData.get('imageFile') as File;
+    const description = formData.get('description')?.toString().trim() || '商品の説明がありません。';
+    const price = Number(formData.get('price'));
+    const stock = Number(formData.get('stock'));
+    const isFeatured = formData.get('isFeatured') === 'on';
+
+    // 入力値のバリデーション
+    if (!name?.trim() || !file || isNaN(price) || isNaN(stock)) {
+      return NextResponse.json({ message: '必須項目が不足しています。' }, { status: 400 });
+    }
+
+    // 拡張子を安全に取得
+    const ext = file.name.split('.').pop();
+    if (!ext || !['jpg', 'jpeg', 'png'].includes(ext.toLowerCase())) {
+      return NextResponse.json({ message: '対応していないファイル形式です。' }, { status: 400 });
+    }
+
+    // 重複しないファイル名を生成
+    const timestamp = Date.now(); // 現在の日付
+    const random = Math.floor(Math.random() * 10000); // 0～9999の乱数
+    const fileName = `${timestamp}_${random}.${ext}`; // ファイル名を構築
+
+    // 保存先のファイルパスを構築
+    const filePath = path.join(process.cwd(), 'public/uploads', fileName);
+
+    // ファイルを保存
+    const buffer = Buffer.from(await file.arrayBuffer());
+    await writeFile(filePath, buffer);
+
+    // 商品情報をproductsテーブルに追加
+    await executeQuery(`
+      INSERT INTO products (name, image_url, description, price, stock, is_featured)
+      VALUES (?, ?, ?, ?, ?, ?);
+    `, [name, fileName, description, price, stock, isFeatured ? 1 : 0]);
+
+    return NextResponse.json({ message: '商品を登録しました。' }, { status: 201 });
+  } catch (err) {
+    console.error('商品登録エラー：', err);
+    return NextResponse.json({ message: 'サーバーエラーが発生しました。' }, { status: 500 });
+  }
+}
