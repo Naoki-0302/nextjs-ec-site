@@ -30,7 +30,7 @@ export async function GET(request: NextRequest) {
     // クエリパラメーターを取得したい
     //   → /xxxxx?name=kanako&age=18   みたいな感じやで
     // const { searchParams } = new URL(request.url);
-    const searchParams  = request.nextUrl.searchParams;
+    const searchParams = request.nextUrl.searchParams;
 
     // クエリパラメータからpageとperPageを取得
     let page = Number(searchParams.get('page')) || 1;     // def:1
@@ -51,11 +51,11 @@ export async function GET(request: NextRequest) {
     let order = '';
     switch (sort) {
       case 'priceAsc':
-        order = 'order by price asc';
+        order = 'ORDER BY p.price ASC';
         break;
-      case 'new':      
+      case 'new':
       default:
-        order = 'order by created_at desc';
+        order = 'ORDER BY p.created_at DESC';
         break;
     }
 
@@ -63,14 +63,14 @@ export async function GET(request: NextRequest) {
     const keyword = searchParams.get('keyword')?.trim();
     // where句のベースを構築
     const where = keyword
-    ? 'where (name like ? or description like ?)'
-    : '';
+      ? 'WHERE (p.name LIKE ? OR p.description LIKE ?)'
+      : '';
     // where句に指定するパラメーター
     const whereParams = keyword
-    ? [`%${keyword}%`,`%${keyword}%`]
-    : [];
+      ? [`%${keyword}%`, `%${keyword}%`]
+      : [];
     // SQL文に埋め込むパラメーター
-    const productsParams = [...whereParams,perPage,offset]
+    const productsParams = [...whereParams, perPage, offset]
     const countParams = [...whereParams]
 
 
@@ -87,9 +87,20 @@ export async function GET(request: NextRequest) {
     const [products, totalItemsResult] = await Promise.all([
       // LIMITとOFFSETを使い、現在のページに表示する商品データだけを取得（1つ目のQuery)
       executeQuery<Product[]>(`
-        SELECT *
-        FROM products
+        SELECT
+          p.id,
+          p.name,
+          p.price,
+          p.stock,
+          p.image_url,
+          p.updated_at,
+          COALESCE(ROUND(AVG(r.score), 1), 0) AS review_avg,
+          COALESCE(COUNT(r.id), 0) AS review_count
+        FROM products AS p
+        LEFT JOIN reviews AS r ON p.id = r.product_id
         ${where}
+        GROUP BY
+        p.id, p.name, p.price, p.stock, p.image_url, p.updated_at
         ${order}
         LIMIT ?
         OFFSET ?
@@ -98,9 +109,9 @@ export async function GET(request: NextRequest) {
       // フィルタリング条件に合致する商品データの全件数を取得（2つ目のQuery）
       executeQuery<{ count: number }>(`
         SELECT COUNT(*) AS count
-        FROM products
+        FROM products AS p
         ${where}
-      ;`,countParams)
+      ;`, countParams)
     ]);
 
 

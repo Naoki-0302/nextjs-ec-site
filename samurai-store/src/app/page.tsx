@@ -6,7 +6,7 @@ import Image from "next/image";
 import { useState, useEffect, Suspense } from 'react';
 import ProductCard from '@/components/ProductCard'; // 商品カードコンポーネント
 import { type ProductData } from '@/types/product';
-import {useSearchParams} from 'next/navigation'; // URLクエリパラメーターを取得するNext.jsのHook
+import { useSearchParams } from 'next/navigation'; // URLクエリパラメーターを取得するNext.jsのHook
 
 // 商品データの型定義
 // useStateで使用する
@@ -54,18 +54,18 @@ export default function Home() {
   // register-page.tsx  >> app-page.tsx
   const searchParams = useSearchParams();
   console.log(searchParams.get('submitted'));
-  const message = 
-  searchParams.get('registered') ? '会員登録が完了しました。':
-  searchParams.get('logged-in') ? 'ログインしました。':
-  searchParams.get('logged-out') ? 'ログアウトしました。':
-  searchParams.get('submitted') ? 'お問い合わせを送信しました。ご返信までしばらくお待ちください。':
-  null;
+  const message =
+    searchParams.get('registered') ? '会員登録が完了しました。' :
+      searchParams.get('logged-in') ? 'ログインしました。' :
+        searchParams.get('logged-out') ? 'ログアウトしました。' :
+          searchParams.get('submitted') ? 'お問い合わせを送信しました。ご返信までしばらくお待ちください。' :
+            null;
 
   // imageUrl={item.image_url ?? undefined}
   // imageUrl?: string; // 商品画像URL  データを省略しても良いがその時は自動的にundefinedとなる。　nullだとエラーになるので上記の処理がいる
 
   return (
-    
+
     <div className="min-h-screen font-[family-name:var(--font-geist-sans)]">
       {message && (
         <div className='bg-green-100 text-green-800 p-3 text-center shadow-md'>
@@ -82,14 +82,13 @@ export default function Home() {
           priority
         />
         <div className="absolute inset-0 flex flex-col items-center justify-center text-center text-white p-4">
-          <h1 className="text-3xl sm:text-4xl md:text-5xl font-bold mb-4 drop-shadow-md">
+          <h1 className="text-3xl sm:text-4xl md:text-5xl font-bold mb-4 drop-shadow-md text-shadow-lg/50">
             最新コレクションを発見
           </h1>
-          <p className="text-base sm:text-lg md:text-xl mb-8 drop-shadow-md">
-            あなたのスタイルをアップグレードするアイテムを見つけよう
-          </p>
+          <p className="text-base sm:text-lg md:text-xl mb-8 drop-shadow-md text-shadow-lg/50"></p>
+          あなたのスタイルをアップグレードするアイテムを見つけよう
           <Link href="/products">
-            <button className="px-6 py-3 bg-white text-blue-800 font-semibold rounded-full shadow-md hover:bg-gray-200 transition-colors text-sm sm:text-base">
+            <button className="px-6 py-3 bg-white text-blue-800 font-semibold rounded-full shadow-md hover:bg-gray-200 transition-colors text-sm sm:text-base border border-gray-700">
               今すぐ見る
             </button>
           </Link>
@@ -139,6 +138,8 @@ export default function Home() {
                   title={item.name}
                   price={item.price}
                   imageUrl={item.image_url ?? undefined}
+                  rating={item.review_avg}
+                  reviewCount={item.review_count}
                   showCartButton
                 />
               ))}
@@ -161,6 +162,8 @@ export default function Home() {
                   title={item.name}
                   price={item.price}
                   imageUrl={item.image_url ?? undefined}
+                  rating={item.review_avg}
+                  reviewCount={item.review_count}
                   showCartButton
                 />
               ))}

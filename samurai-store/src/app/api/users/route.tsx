@@ -1,23 +1,27 @@
-// ユーザー登録用API  route.tsx
-// バリデーション
-// 一般ユーザー登録
-// フロントエンド以上の厳密なバリデーションが求められる
-// バックエンドではDBの参照が必要なチェックもできる
-
 import { NextRequest, NextResponse } from 'next/server';
 import { executeQuery } from '@/app/lib/db'; // DB共通モジュール
-import bcrypt from 'bcrypt'; // パスワードハッシュ化
+import { getAuthUser, type AuthUser, AUTH_TOKEN } from '@/app/lib/auth';
+import { generateToken } from '@/app/lib/jwt';
+import bcrypt from 'bcrypt';
 
 // 新規ユーザーのデータを登録
-// Insert文の実行 Next.jsの場合、関数名をRequestの種類に合わせる
 export async function POST(request: NextRequest) {
+  /*======== 中略 =========*/
+}
+
+// ユーザー情報の更新（氏名とメールアドレスのみ）
+export async function PUT(request: NextRequest) {
   try {
+    const user: AuthUser | null = await getAuthUser();
+    if (!user) {
+      return NextResponse.json({ message: 'ログインしてください。' }, { status: 401 });
+    }
+
     // リクエストに含まれる各データを取得
-    // オブジェクトの分割代入
-    const { name, email, password } = await request.json();
+    const { name, email } = await request.json();
 
     // 未入力チェック
-    if (!name?.trim() || !email?.trim() || !password?.trim()) {
+    if (!name?.trim() || !email?.trim()) {
       return NextResponse.json({ message: 'すべての項目を入力してください。' }, { status: 400 });
     }
 
@@ -27,35 +31,46 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ message: '正しいメールアドレスの形式で入力してください。' }, { status: 400 });
     }
 
-    // メールアドレスの重複チェック
+    // メールアドレスの重複チェック（自分自身は除外）
     const existingUser = await executeQuery<{ count: number }>(
-      'SELECT COUNT(*) AS count FROM users WHERE email = ?',
-      [email]
+      'SELECT COUNT(*) AS count FROM users WHERE email = ? AND id != ?',
+      [email, user.userId]
     );
-    if (existingUser[0]?.count > 0) { // 同じメールアドレスの登録あり
-      return NextResponse.json({ message: 'このメールアドレスは既に登録されています。' }, { status: 400 });
+    if (existingUser[0]?.count > 0) {
+      return NextResponse.json({ message: 'このメールアドレスは既に使用されています。' }, { status: 400 });
     }
 
-    // パスワードの文字数チェック(8文字以下は不正とみなす)
-    if (password.length < 8) {
-      return NextResponse.json({ message: 'パスワードは8文字以上で入力してください。' }, { status: 400 });
-    }
-
-    // パスワードをハッシュ化
-    const hashed = await bcrypt.hash(password, 10);
-
-    // ユーザー情報をusersテーブルに追加（一般ユーザーとして登録）
-    // is_adminカラムがfalse → 一般ユーザー
-    await executeQuery(`
-      INSERT INTO users (name, email, password, is_admin, enabled)
-      VALUES (?, ?, ?, false, true);
-      `, [name, email, hashed]
+    // ユーザー情報を更新
+    await executeQuery(
+      'UPDATE users SET name = ?, email = ? WHERE id = ?;',
+      [name, email, user.userId]
     );
 
-    return NextResponse.json({ message: '会員登録が完了しました。' });
+    // 更新後のユーザー情報でJWTトークンを再発行
+    const newToken = await generateToken({
+      userId: user.userId,
+      name,
+      email,
+      isAdmin: user.isAdmin
+    });
 
+    const response = NextResponse.json({ message: '会員情報を編集しました。' });
+    // レスポンスのクッキー設定
+    response.cookies.set({
+      name: AUTH_TOKEN,
+      value: newToken,
+      httpOnly: true, // JavaScriptからのアクセスを禁止（XSS対策）
+      // secureは本番環境のみtrueにする
+      secure: process.env.NODE_ENV === 'production', // 暗号化されたHTTPSでのみ送信（盗聴リスク低減）
+      sameSite: 'strict', // 別サイトからのリクエスト時にクッキーを送信しない（CSRF対策）
+      // maxAgeは秒単位
+      maxAge: 60 * 60, // 有効期限（1時間）
+      path: '/', // 全てのパスでクッキーを利用可能にする
+    });
+
+    return response; // クッキーを設定したレスポンスを返す
   } catch (err) {
-    console.error('会員登録エラー：', err);
+    console.error('会員情報更新エラー：', err);
     return NextResponse.json({ message: 'サーバーエラーが発生しました。' }, { status: 500 });
   }
 }

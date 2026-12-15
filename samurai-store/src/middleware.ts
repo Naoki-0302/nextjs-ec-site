@@ -66,9 +66,10 @@ export async function middleware(request: NextRequest) {
 
 // ログインページへリダイレクト(自動遷移)
 // 未ログイン or 非管理者
-function redirectToLogin(request: NextRequest, forbidden=false) {
-  const loginUrl = new URL('/login', request.url); 
-  loginUrl.searchParams.set('redirect', request.nextUrl.pathname); 
+function redirectToLogin(request: NextRequest, forbidden = false) {
+  const loginUrl = new URL('/login', request.url);
+  // loginUrl.searchParams.set('redirect', request.nextUrl.pathname); 
+  loginUrl.searchParams.set('redirect', request.nextUrl.pathname + request.nextUrl.search);
 
   // // 20261129 Original
   // if (forbidden) {
@@ -89,6 +90,6 @@ function redirectToLogin(request: NextRequest, forbidden=false) {
 
 //   // ?redirect=エンコード
 //   // getで取得されるとき、自動でデコード  searchParamas.get('keyName');
-//   loginUrl.searchParams.set('redirect', request.nextUrl.pathname); 
-//   return NextResponse.redirect(loginUrl); // redirectのresponseをhennkyaku 
+//   loginUrl.searchParams.set('redirect', request.nextUrl.pathname);
+//   return NextResponse.redirect(loginUrl); // redirectのresponseをhennkyaku
 // }

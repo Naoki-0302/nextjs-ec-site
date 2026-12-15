@@ -36,10 +36,10 @@ export default async function ProductsPage({
   const sort = typeof sp?.sort === 'string' ? sp.sort : 'new';
   const keyword = typeof sp?.keyword === 'string' ? sp.keyword : '';
 
-    console.log('products/page.tsx---------------------------------------------');
+  console.log('products/page.tsx---------------------------------------------');
   console.log(keyword);
   console.log('---------------------------------------------');
-  
+
   // クエリパラメーターを1つの文字列にまとめる
   // page=x&perPage=y&sort=z
   const query = new URLSearchParams({
@@ -76,6 +76,8 @@ export default async function ProductsPage({
     id: String(row.id),
     title: row.name,
     price: row.price,
+    rating: row.review_avg,
+    reviewCount: row.review_count, 
     imageUrl: row.image_url ?? undefined
   }));
 
